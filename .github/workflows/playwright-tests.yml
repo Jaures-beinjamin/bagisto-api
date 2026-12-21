@@ -14,6 +14,9 @@ jobs:
   playwright_tests:
     runs-on: ${{ matrix.operating-systems }}
 
+    env:
+      BAGISTO_VERSION: '2.5.2'
+
     strategy:
       fail-fast: false
       matrix:
@@ -137,7 +140,7 @@ jobs:
 
       - name: Setup Bagisto
         run: |
-          composer create-project bagisto/bagisto:2.5.0 bagisto
+          composer create-project bagisto/bagisto:${{ env.BAGISTO_VERSION }} bagisto
           cd bagisto
           cp .env.example .env
           sed -i "s|^APP_DEBUG=.*|APP_DEBUG=false|" .env
