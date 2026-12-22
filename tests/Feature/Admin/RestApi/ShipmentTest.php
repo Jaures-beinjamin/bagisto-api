@@ -82,7 +82,7 @@ class ShipmentTest extends AdminApiTestCase
         $admin = $this->createAdmin();
         $customer = $this->findOrCreateCustomer();
         $childProduct = $this->createBaseProduct('simple');
-        $this->upsertProductAttributeValue($childProduct->id, 'manage_stock', 1, null, null);
+        $this->upsertProductAttributeValue($childProduct->id, 'manage_stock', 1, null, 'default');
 
         $order = Order::factory()->create([
             'customer_id' => $customer->id,
@@ -144,7 +144,7 @@ class ShipmentTest extends AdminApiTestCase
         $item = $order->items->first();
         $source = (int) DB::table('inventory_sources')->value('id');
 
-        $this->upsertProductAttributeValue($item->product_id, 'manage_stock', 0, null, null);
+        $this->upsertProductAttributeValue($item->product_id, 'manage_stock', 0, null, 'default');
 
         DB::table('product_inventories')->where('product_id', $item->product_id)->delete();
 

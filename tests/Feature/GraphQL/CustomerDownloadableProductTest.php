@@ -584,7 +584,13 @@ class CustomerDownloadableProductTest extends GraphQLTestCase
             InvoiceItem::factory()->create([
                 'invoice_id' => $invoice->id,
                 'order_item_id' => $item->id,
+                'name' => $item->name,
+                'sku' => $item->sku,
                 'qty' => $item->qty_ordered,
+                'price' => $item->price,
+                'base_price' => $item->base_price,
+                'total' => $item->total,
+                'base_total' => $item->base_total,
             ]);
         }
     }
