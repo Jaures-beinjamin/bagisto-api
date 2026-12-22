@@ -310,13 +310,30 @@ class CheckoutRulesTest extends RestApiTestCase
     }
 
     /**
+     * A saleable simple product of its own, as createTestProduct() reuses the first product already in stock.
+     */
+    private function createDistinctSaleableProduct(float $price = 17.0): Product
+    {
+        $product = $this->createBaseProduct('simple', [
+            'sku' => 'CHECKOUT-RULES-'.uniqid(),
+        ]);
+
+        $this->upsertProductAttributeValue($product->id, 'price', $price, null, 'default');
+        $this->upsertProductAttributeValue($product->id, 'manage_stock', 0, null, 'default');
+        $this->upsertProductAttributeValue($product->id, 'weight', 1.0, null, 'default');
+        $this->ensureInventory($product, 50);
+
+        return $product;
+    }
+
+    /**
      * Checkout buys only the selected product and leaves the original basket active.
      */
     public function test_buy_now_preserves_the_customer_basket_after_checkout(): void
     {
         $customer = $this->createActiveCustomer();
-        $existing = $this->createTestProduct()['product'];
-        $buyNow = $this->createTestProduct()['product'];
+        $existing = $this->createDistinctSaleableProduct();
+        $buyNow = $this->createDistinctSaleableProduct();
 
         $this->withHeaders($this->authHeaders($customer));
 
