@@ -106,6 +106,14 @@ class CartTokenProcessor implements ProcessorInterface
             );
         }
 
+        if (
+            $customer
+            && in_array($action, ['create', 'addItem'], true)
+            && ! $data->isBuyNow
+        ) {
+            CartTokenFacade::forgetBuyNowCart($customer);
+        }
+
         return $result;
     }
 
@@ -240,7 +248,8 @@ class CartTokenProcessor implements ProcessorInterface
 
         $type = (new \ReflectionProperty($data, $property))->getType();
 
-        return $type instanceof \ReflectionNamedType && $type->getName() === 'string'
+        return $type instanceof \ReflectionNamedType
+            && $type->getName() === 'string'
             ? json_encode($value)
             : $value;
     }
@@ -254,7 +263,10 @@ class CartTokenProcessor implements ProcessorInterface
             return $this->resolveGuestCartForMerge($data);
         }
 
-        if ($customer) {
+        if (
+            $customer
+            && in_array($action, ['create', 'addItem'], true)
+        ) {
             return $this->cartRepository->findOneWhere([
                 'customer_id' => $customer->id,
                 'is_active' => 1,

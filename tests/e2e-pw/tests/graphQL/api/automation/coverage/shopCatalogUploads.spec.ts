@@ -193,7 +193,7 @@ test.describe('shop image search graphql', () => {
     expect(body.errors, JSON.stringify(body.errors)).toBeUndefined();
 
     const result = body.data.createImageSearch.imageSearch;
-    expect(result.imageUrl).toMatch(/product-search\/[A-Za-z0-9]+\.png$/);
+    expect(result.imageUrl).toMatch(/search-images\/\d{4}-\d{2}-\d{2}\/[A-Za-z0-9]+\.png$/);
     expect(['tensorflow', 'ai']).toContain(result.engine);
     expect(typeof result.keywords).toBe('string');
 

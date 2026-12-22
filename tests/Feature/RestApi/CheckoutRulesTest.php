@@ -199,7 +199,7 @@ class CheckoutRulesTest extends RestApiTestCase
 
         $this->bearerPost($customer, '/api/shop/cart/coupon', ['couponCode' => $code]);
 
-        $cart = Cart::where('customer_id', $customer->id)->where('is_active', 1)->first();
+        $cart = Cart::query()->where('customer_id', $customer->id)->where('is_active', 1)->first();
 
         expect($cart)->not->toBeNull();
         expect((float) $cart->discount_amount)->toBeGreaterThan(0.0);
@@ -255,7 +255,7 @@ class CheckoutRulesTest extends RestApiTestCase
             ->assertSuccessful()
             ->json('orderId');
 
-        $order = Order::find($orderId);
+        $order = Order::query()->find($orderId);
 
         expect($order)->not->toBeNull();
         expect((int) $order->is_guest)->toBe(0);
@@ -299,7 +299,7 @@ class CheckoutRulesTest extends RestApiTestCase
             ->assertSuccessful()
             ->json('orderId');
 
-        $order = Order::find($orderId);
+        $order = Order::query()->find($orderId);
 
         expect($order)->not->toBeNull();
         expect((int) $order->is_guest)->toBe(1);
@@ -310,33 +310,86 @@ class CheckoutRulesTest extends RestApiTestCase
     }
 
     /**
-     * Test buy now leaves a single active cart holding only that product.
+     * Checkout buys only the selected product and leaves the original basket active.
      */
-    public function test_buy_now_leaves_a_single_active_cart_holding_only_that_product(): void
+    public function test_buy_now_preserves_the_customer_basket_after_checkout(): void
     {
         $customer = $this->createActiveCustomer();
         $existing = $this->createTestProduct()['product'];
         $buyNow = $this->createTestProduct()['product'];
 
-        $this->bearerPost($customer, '/api/shop/cart/items', [
+        $this->withHeaders($this->authHeaders($customer));
+
+        $this->postJson('/api/shop/cart/items', [
             'productId' => $existing->id,
             'quantity' => 1,
         ])->assertSuccessful();
 
-        $previousCart = Cart::where('customer_id', $customer->id)->where('is_active', 1)->first();
+        $basket = Cart::query()->where('customer_id', $customer->id)->where('is_active', 1)->sole();
 
-        $this->bearerPost($customer, '/api/shop/cart/items', [
+        $response = $this->postJson('/api/shop/cart/items', [
             'productId' => $buyNow->id,
             'quantity' => 1,
             'isBuyNow' => 1,
         ])->assertSuccessful();
 
-        $activeCarts = Cart::where('customer_id', $customer->id)->where('is_active', 1)->get();
+        expect($response->json('redirectUri'))->toContain('buy_now=');
 
-        expect($activeCarts)->toHaveCount(1);
-        expect($activeCarts->first()->id)->not->toBe($previousCart->id);
-        expect((int) $previousCart->fresh()->is_active)->toBe(0);
-        expect($activeCarts->first()->items()->pluck('product_id')->all())->toBe([$buyNow->id]);
+        $checkout = Cart::query()->where('customer_id', $customer->id)->where('is_buy_now', 1)->sole();
+
+        expect((bool) $checkout->is_active)->toBeFalse();
+        expect($checkout->items->pluck('product_id')->all())->toBe([$buyNow->id]);
+        expect($basket->fresh()->items)->toHaveCount(2);
+
+        $this->postJson('/api/shop/cart/addresses', $this->address)->assertCreated();
+        $this->postJson('/api/shop/cart/shipping-methods', ['shippingMethod' => 'flatrate_flatrate'])->assertCreated();
+        $this->postJson('/api/shop/cart/payment-methods', ['paymentMethod' => 'cashondelivery'])->assertCreated();
+        $this->postJson('/api/shop/cart/place-order')->assertSuccessful();
+
+        expect(Order::query()->where('cart_id', $checkout->id)->exists())->toBeTrue();
+        expect((bool) $basket->refresh()->is_active)->toBeTrue();
+        expect($basket->items->pluck('product_id')->all())->toBe([$existing->id]);
+    }
+
+    /**
+     * A guest can use the new checkout token without losing the original basket token.
+     */
+    public function test_guest_buy_now_uses_a_separate_cart_token(): void
+    {
+        $this->seedRequiredData();
+
+        $token = $this->publicPost('/api/shop/cart', ['createNew' => true])->json('cartToken');
+        $product = $this->createTestProduct()['product'];
+
+        $existing = $this->createTestProduct()['product'];
+        $basketId = $this->guestPost($token, '/api/shop/cart/items', [
+            'productId' => $existing->id,
+            'quantity' => 1,
+        ])->assertSuccessful()->json('id');
+
+        $response = $this->guestPost($token, '/api/shop/cart/items', [
+            'productId' => $product->id,
+            'quantity' => 1,
+            'isBuyNow' => 1,
+        ])->assertSuccessful();
+
+        $checkoutToken = $response->json('cartToken');
+
+        expect($checkoutToken)->toBeString()->not->toBe($token);
+
+        $this->guestPost($checkoutToken, '/api/shop/cart/addresses', $this->address)->assertCreated();
+
+        $checkout = Cart::query()->where('is_buy_now', 1)->whereHas('items', fn ($query) => $query->where('product_id', $product->id))->sole();
+
+        expect($checkout->billing_address)->not->toBeNull();
+        expect((bool) $checkout->is_active)->toBeFalse();
+
+        $this->guestPost($checkoutToken, '/api/shop/cart/shipping-methods', ['shippingMethod' => 'flatrate_flatrate'])->assertCreated();
+        $this->guestPost($checkoutToken, '/api/shop/cart/payment-methods', ['paymentMethod' => 'cashondelivery'])->assertCreated();
+        $this->guestPost($checkoutToken, '/api/shop/cart/place-order')->assertSuccessful();
+
+        expect(Order::query()->where('cart_id', $checkout->id)->exists())->toBeTrue();
+        expect(Cart::query()->findOrFail($basketId)->items->pluck('product_id')->all())->toBe([$existing->id]);
     }
 
     /**
@@ -362,6 +415,25 @@ class CheckoutRulesTest extends RestApiTestCase
     }
 
     /**
+     * Reject a street that exceeds the address column width.
+     */
+    public function test_address_longer_than_255_characters_is_rejected(): void
+    {
+        $customer = $this->createActiveCustomer();
+        $product = $this->createTestProduct()['product'];
+
+        $this->bearerPost($customer, '/api/shop/cart/items', [
+            'productId' => $product->id,
+            'quantity' => 1,
+        ])->assertSuccessful();
+
+        $this->bearerPost($customer, '/api/shop/cart/addresses', [
+            ...$this->address,
+            'billingAddress' => str_repeat('a', 256),
+        ])->assertStatus(422);
+    }
+
+    /**
      * Test saving the address again resets the chosen shipping method.
      */
     public function test_saving_the_address_again_resets_the_chosen_shipping_method(): void
@@ -369,7 +441,7 @@ class CheckoutRulesTest extends RestApiTestCase
         $customer = $this->createActiveCustomer();
         $this->prepareCheckoutCart($customer);
 
-        $cart = Cart::where('customer_id', $customer->id)->where('is_active', 1)->first();
+        $cart = Cart::query()->where('customer_id', $customer->id)->where('is_active', 1)->first();
 
         expect($cart->shipping_method)->toBe('flatrate_flatrate');
 

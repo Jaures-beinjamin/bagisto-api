@@ -12,7 +12,7 @@
             "name": "",
             "url": ""
         },
-        "version": "2.5.0"
+        "version": "3.0.1"
     },
     "servers": [
         {
@@ -19316,7 +19316,7 @@
                                     "images": [
                                         {
                                             "id": 5,
-                                            "path": "rma/12/damage-front.png",
+                                            "path": "rmas/12/images/damage-front.png",
                                             "url": "https://example.com/api/shop/return-images/5"
                                         }
                                     ],
@@ -33193,7 +33193,7 @@
                         "content": {
                             "application/json": {
                                 "example": {
-                                    "imageUrl": "http://localhost/storage/product-search/9tQpX3cVfLr2.jpg",
+                                    "imageUrl": "http://localhost/storage/search-images/2026-12-01/9tQpX3cVfLr2.jpg",
                                     "keywords": "red sneaker, running shoe, sportswear",
                                     "engine": "ai"
                                 }
@@ -33465,6 +33465,10 @@
                                         "addressStateRequired": true,
                                         "addressPostcodeRequired": true,
                                         "addressStreetLines": 1,
+                                        "addressAllowedCountries": [
+                                            "US",
+                                            "IN"
+                                        ],
                                         "taxCalculationBasedOn": "shipping_address",
                                         "taxProductPrices": "excluding_tax",
                                         "taxShippingPrices": "excluding_tax",

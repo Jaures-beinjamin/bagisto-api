@@ -115,6 +115,7 @@ use Webkul\BagistoApi\State\StoreConfigProvider;
                                         'addressStateRequired' => true,
                                         'addressPostcodeRequired' => true,
                                         'addressStreetLines' => 1,
+                                        'addressAllowedCountries' => ['US', 'IN'],
                                         'taxCalculationBasedOn' => 'shipping_address',
                                         'taxProductPrices' => 'excluding_tax',
                                         'taxShippingPrices' => 'excluding_tax',

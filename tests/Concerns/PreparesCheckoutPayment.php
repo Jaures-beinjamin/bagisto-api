@@ -324,9 +324,12 @@ trait PreparesCheckoutPayment
      */
     protected function fakeSmartButton(array $paypalOrder, string $captureStatus = 'COMPLETED'): MockInterface
     {
+        $captured = ['status' => 'COMPLETED'] + $paypalOrder;
+        $captured['purchase_units'][0]['payments']['captures'][0]['amount'] = $paypalOrder['purchase_units'][0]['amount'];
+
         $smartButton = Mockery::mock(SmartButton::class)->makePartial();
         $smartButton->shouldReceive('createOrder')->andReturn(['id' => $paypalOrder['id'], 'status' => 'CREATED']);
-        $smartButton->shouldReceive('getOrder')->andReturn($paypalOrder, ['status' => 'COMPLETED'] + $paypalOrder);
+        $smartButton->shouldReceive('getOrder')->andReturn($paypalOrder, $captured);
         $smartButton->shouldReceive('captureOrder')->andReturn(['id' => $paypalOrder['id'], 'status' => $captureStatus]);
 
         $this->app->instance(SmartButton::class, $smartButton);

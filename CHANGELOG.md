@@ -1,8 +1,52 @@
-# CHANGELOG for v2.5
+# CHANGELOG for v3.0
 
 This changelog consists of the bug & security fixes and new features being included in the releases listed below.
 
-## Unreleased
+## 3.0.1
+
+- Bagisto API now requires Bagisto v2.5.1 or v2.5.2 and drops support for v2.5.0.
+
+- The shop and admin OpenAPI endpoints now report the package version `3.0.1` in `info.version`.
+
+- A new migration adds `buy_now_cart_id` to `customer_api_sessions` and `basket_id` to `guest_cart_tokens` so buy-now checkout preserves the shopper's basket.
+
+- `storeConfig` now returns `addressAllowedCountries`, an empty list on v2.5.1 and the channel's allowed country codes on v2.5.2.
+
+- Fixed a cart option upload limit that was 1,024 times too small because the API read Bagisto's kilobytes as bytes.
+
+- Creating an admin invoice with `can_create_transaction` enabled once again records the transaction.
+
+- Added a Swahili (`sw`) translation catalogue to match the 23rd locale introduced in Bagisto v2.5.1.
+
+- Customer registration, profile updates, saved addresses and checkout now enforce the 255-character storage limits, including the combined length of street lines.
+
+- Shipping estimates keep the supplied address when Bagisto recalculates totals and return an empty cart if no items remain.
+
+- PayPal Smart Button checkout now uses Bagisto's currency rules to check the payment against the cart's payable total.
+
+- Purchased download limits now use the quantity invoiced for the specific order item, and requesting a link leaves the allowance intact.
+
+- For downloadable products, the admin API now returns an empty URL string for private uploads and paid files and links samples to the sample download endpoint.
+
+- Image searches now store uploads in dated folders under `search-images/` so Bagisto can prune them.
+
+- LinkedIn sign-in now checks the store's `enable_linkedin` setting.
+
+- Reviews submitted through the API now trigger the events used for admin notifications on Bagisto v2.5.2.
+
+- Admin GraphQL order balances now account for cancelled items in both the order currency and the base currency.
+
+- Fixed missing order totals and currency codes in the admin list of orders eligible for returns.
+
+- Admin shipments now skip inventory source stock checks for products with stock management turned off.
+
+- The admin API now rejects search terms longer than 255 characters and duplicate terms within the same channel and locale.
+
+- The admin REST API now returns HTTP `422` when a product or configuration upload fails Bagisto's file validation.
+
+- Admin exchange rate updates now trigger Bagisto's update events, with the completion event sent only on success.
+
+## 3.0.0
 
 - `createCustomerReturn` (GraphQL) and a JSON `POST /api/shop/returns` now accept `images`, a list of base64 data URIs, as evidence for the return. The file types allowed in the return settings apply.
 

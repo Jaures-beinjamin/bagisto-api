@@ -34,7 +34,7 @@ class ImageSearchTest extends GraphQLTestCase
 
         expect($data['keywords'])->toBe('')
             ->and($data['engine'])->toBe('tensorflow')
-            ->and($data['imageUrl'])->toContain('product-search/');
+            ->and($data['imageUrl'])->toContain('search-images/'.now()->toDateString().'/');
 
         Storage::disk('public')->assertExists(str_replace('/storage/', '', parse_url($data['imageUrl'], PHP_URL_PATH)));
     }

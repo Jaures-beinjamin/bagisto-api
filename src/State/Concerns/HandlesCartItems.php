@@ -11,14 +11,14 @@ use Webkul\BagistoApi\Exception\InvalidInputException;
 use Webkul\BagistoApi\Exception\OperationFailedException;
 use Webkul\BagistoApi\Exception\ResourceNotFoundException;
 use Webkul\BagistoApi\Facades\CartTokenFacade;
-use Webkul\BookingProduct\Helpers\Booking;
-use Webkul\BookingProduct\Models\BookingProduct;
+use Webkul\BookingProduct\Repositories\BookingProductRepository;
 use Webkul\Checkout\Facades\Cart as CartFacade;
 use Webkul\Checkout\Models\Cart as CartModel;
 use Webkul\Customer\Models\Customer;
 use Webkul\Product\Models\Product;
 use Webkul\Product\Repositories\ProductBundleOptionProductRepository;
 use Webkul\Product\Repositories\ProductBundleOptionRepository;
+use Webkul\Product\Repositories\ProductRepository;
 
 trait HandlesCartItems
 {
@@ -39,7 +39,7 @@ trait HandlesCartItems
             throw new InvalidInputException(__('bagistoapi::app.graphql.cart.invalid-quantity'));
         }
 
-        $product = Product::find($data->productId);
+        $product = app(ProductRepository::class)->find($data->productId);
         if (! $product) {
             throw new ResourceNotFoundException(__('bagistoapi::app.graphql.cart.product-not-found'));
         }
@@ -121,18 +121,6 @@ trait HandlesCartItems
         $usedTokens = $this->resolveCustomizableOptions($product, $customer, $data);
 
         try {
-            if (! empty($data->isBuyNow)) {
-                if ($cart) {
-                    CartFacade::setCart($cart);
-
-                    CartFacade::deActivateCart();
-
-                    $cart = null;
-                }
-
-                $redirectUri = route('shop.checkout.onepage.index');
-            }
-
             if (! $cart) {
                 $cart = CartTokenFacade::createCart($customer);
 
@@ -158,7 +146,6 @@ trait HandlesCartItems
             $cartData = [
                 'quantity' => $data->quantity,
                 'product_id' => $product->id,
-                'is_buy_now' => $data->isBuyNow ?? 0,
                 ...(is_array($data->options) ? $data->options : []),
                 ...(is_array($bundleOptions) ? ['bundle_options' => $bundleOptions] : []),
                 ...(is_array($bundleOptionQty) ? ['bundle_option_qty' => $bundleOptionQty] : []),
@@ -196,7 +183,20 @@ trait HandlesCartItems
                 $cartData['booking'] = $booking;
             }
 
-            CartFacade::addProduct($product, $cartData);
+            if ($data->isBuyNow) {
+                $buyNow = CartTokenFacade::createBuyNowCart($product, $cartData, $cart);
+                CartFacade::setCart($buyNow);
+
+                if (! $customer) {
+                    $guestCartTokenDetail = $this->guestCartTokensRepository->createToken($buyNow->id, $cart->id);
+                }
+
+                $redirectUri = route('shop.checkout.onepage.index', [
+                    'buy_now' => CartFacade::buyNowToken($buyNow->id),
+                ]);
+            } else {
+                CartFacade::addProduct($product, $cartData);
+            }
 
             CartFacade::collectTotals();
 
@@ -250,7 +250,10 @@ trait HandlesCartItems
             $value = $submitted[$option->id] ?? $submitted[(string) $option->id] ?? null;
 
             $isEmpty = empty($value)
-                || (is_array($value) && count(array_filter($value, fn ($value) => $value !== '' && $value !== null)) === 0);
+                || (
+                    is_array($value)
+                    && ! array_filter($value, fn ($value) => ! in_array($value, ['', null], true))
+                );
 
             if (
                 (int) $option->is_required === 1
@@ -373,14 +376,7 @@ trait HandlesCartItems
     }
 
     /**
-     * Validate and sanitize bundle option quantities.
-     * Checkbox/Multiselect options: qty is fixed by admin — throws error if customer tries to change.
-     *
-     * @param  array  $bundleOptions  [optionId => [optionProductId, ...]]
-     * @param  array  $bundleOptionQty  [optionId => qty]
-     * @return array Validated bundle option quantities
-     *
-     * @throws InvalidInputException
+     * Validate bundle quantities and preserve the fixed quantities of checkbox and multiselect options.
      */
     private function sanitizeBundleOptionQty(array $bundleOptions, array $bundleOptionQty): array
     {
@@ -411,9 +407,7 @@ trait HandlesCartItems
     }
 
     /**
-     * Radio and select options let the customer change the quantity; checkbox and multiselect use the admin's.
-     *
-     * @throws InvalidInputException
+     * Allow quantity changes only on radio and select options.
      */
     private function resolveBundleQty($bundleOption, $optionProduct, mixed $userQty): mixed
     {
@@ -537,7 +531,7 @@ trait HandlesCartItems
         }
 
         $cartId = $cart->id;
-        $cart = CartModel::find($cartId);
+        $cart = $this->cartRepository->find($cartId);
 
         if (! $cart) {
             $cartData = CartData::withMiniCartOffer(new CartData);
@@ -592,7 +586,6 @@ trait HandlesCartItems
             try {
                 CartFacade::removeItem($itemId);
             } catch (\Exception $exception) {
-
                 throw new OperationFailedException($exception->getMessage(), 0, $exception);
             }
         }
@@ -600,7 +593,7 @@ trait HandlesCartItems
         CartFacade::collectTotals();
 
         $cartId = $cart->id;
-        $cart = CartModel::find($cartId);
+        $cart = $this->cartRepository->find($cartId);
 
         if (! $cart) {
             $cartData = CartData::withMiniCartOffer(new CartData);
@@ -620,8 +613,7 @@ trait HandlesCartItems
     }
 
     /**
-     * Prevent quantity updates for booking products that don't allow it.
-     * - Event booking: quantity is determined by ticket selection, not changeable after add-to-cart.
+     * Prevent quantity changes for event and appointment bookings.
      */
     private function guardBookingCartItemUpdate(CartModel $cart, int $cartItemId): void
     {
@@ -637,9 +629,7 @@ trait HandlesCartItems
         $bookingType = $cartItem->additional['booking']['type'] ?? null;
 
         if (! $bookingType) {
-            $bookingType = BookingProduct::query()
-                ->where('product_id', $cartItem->product_id)
-                ->value('type');
+            $bookingType = app(BookingProductRepository::class)->findOneByField('product_id', $cartItem->product_id)?->type;
         }
 
         if ($bookingType === 'event') {

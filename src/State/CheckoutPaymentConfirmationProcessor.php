@@ -147,6 +147,8 @@ class CheckoutPaymentConfirmationProcessor implements ProcessorInterface
 
         if ($customer) {
             CartTokenFacade::actAsCustomer($customer);
+        } else {
+            CartTokenFacade::restoreGuestBasket($cart);
         }
 
         $order = $this->orderRepository->findOneWhere(['cart_id' => $cart->id])
@@ -255,7 +257,10 @@ class CheckoutPaymentConfirmationProcessor implements ProcessorInterface
             $value = $request->input($field) ?? $request->input(Str::snake($field));
         }
 
-        return is_scalar($value) && trim((string) $value) !== '' ? (string) $value : null;
+        return is_scalar($value)
+            && trim((string) $value) !== ''
+            ? (string) $value
+            : null;
     }
 
     /**

@@ -47,8 +47,6 @@ class ProductImageTest extends RestApiTestCase
      */
     public function test_image_carries_its_alt_text(): void
     {
-        $this->skipUnlessCoreSupports($this->core()->hasProductImageAltText(), 'Product image alt text');
-
         $this->seedRequiredData();
         $image = $this->seedImage('Blue running shoe, side view');
 
@@ -69,7 +67,7 @@ class ProductImageTest extends RestApiTestCase
         $product = $this->createBaseProduct('simple', ['sku' => 'IMG-ORDER-'.uniqid()]);
 
         foreach ([3, 1, 2] as $position) {
-            ProductImage::create([
+            ProductImage::query()->create([
                 'type' => 'image',
                 'path' => 'product/'.$product->id.'/'.$position.'.jpg',
                 'product_id' => $product->id,
@@ -102,7 +100,7 @@ class ProductImageTest extends RestApiTestCase
     {
         $product = $this->createBaseProduct('simple', ['sku' => 'IMG-'.uniqid()]);
 
-        $image = ProductImage::create([
+        $image = ProductImage::query()->create([
             'type' => 'image',
             'path' => 'product/'.$product->id.'/test.jpg',
             'product_id' => $product->id,

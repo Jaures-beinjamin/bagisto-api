@@ -17,6 +17,41 @@ class GuestCartTest extends GraphQLTestCase
     }
 
     /**
+     * A buy now checkout has its own token while the basket keeps the mirrored item.
+     */
+    public function test_guest_buy_now_returns_an_isolated_checkout(): void
+    {
+        $token = $this->getGuestCartToken();
+        $product = $this->createTestProduct()['product'];
+
+        $add = $this->graphQL(<<<'GQL'
+            mutation add($productId: Int!) {
+              addItemCart(input: {productId: $productId, quantity: 1, isBuyNow: 1}) {
+                cart { _id cartToken redirectUri itemsCount }
+              }
+            }
+        GQL, ['productId' => $product->id], $this->guestHeaders($token));
+
+        expect($add->json('errors'))->toBeNull();
+
+        $checkout = $add->json('data.addItemCart.cart');
+
+        expect($checkout['_id'])->toBeInt();
+        expect($checkout['cartToken'])->toBeString()->not->toBe($token);
+        expect($checkout['redirectUri'])->toContain('buy_now=');
+
+        $query = 'query { cart { _id itemsCount } }';
+        $isolated = $this->graphQL($query, [], $this->guestHeaders($checkout['cartToken']));
+        $basket = $this->graphQL($query, [], $this->guestHeaders($token));
+
+        expect($isolated->json('errors'))->toBeNull();
+        expect($basket->json('errors'))->toBeNull();
+        expect($isolated->json('data.cart._id'))->toBe($checkout['_id']);
+        expect($basket->json('data.cart._id'))->not->toBe($checkout['_id']);
+        expect($basket->json('data.cart.itemsCount'))->toBe(1);
+    }
+
+    /**
      * Add Product In Cart (Guest).
      */
     public function test_create_add_product_in_cart_as_guest(): void

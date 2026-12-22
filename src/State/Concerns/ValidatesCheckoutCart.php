@@ -52,13 +52,16 @@ trait ValidatesCheckoutCart
             throw new InvalidInputException(__('bagistoapi::app.graphql.checkout.minimum-order-not-met', ['amount' => core()->currency($minimumOrderAmount)]), 422);
         }
 
-        $hasBillingAddress = $input?->billingAddress || $cart->billing_address()->exists();
+        $hasBillingAddress = $input?->billingAddress
+            || $cart->billing_address()->exists();
 
         if (! $hasBillingAddress) {
             throw new InvalidInputException(__('bagistoapi::app.graphql.checkout.billing-address-required'), 422);
         }
 
-        $hasShippingAddress = $input?->shippingAddress || $input?->useForShipping || $cart->shipping_address()->exists();
+        $hasShippingAddress = $input?->shippingAddress
+            || $input?->useForShipping
+            || $cart->shipping_address()->exists();
 
         if (
             ! $hasShippingAddress
@@ -67,14 +70,17 @@ trait ValidatesCheckoutCart
             throw new InvalidInputException(__('bagistoapi::app.graphql.checkout.shipping-address-required'), 422);
         }
 
-        $hasEmail = $cart->customer_email || $input?->billingEmail || $cart->billing_address?->email;
+        $hasEmail = $cart->customer_email
+            || $input?->billingEmail
+            || $cart->billing_address?->email;
 
         if (! $hasEmail) {
             throw new InvalidInputException(__('bagistoapi::app.graphql.checkout.email-required'), 422);
         }
 
         if ($cart->haveStockableItems()) {
-            $hasShippingMethod = $input?->shippingMethod || $cart->shipping_method;
+            $hasShippingMethod = $input?->shippingMethod
+                || $cart->shipping_method;
 
             if (! $hasShippingMethod) {
                 throw new InvalidInputException(__('bagistoapi::app.graphql.checkout.shipping-method-required'), 422);
@@ -85,7 +91,8 @@ trait ValidatesCheckoutCart
             }
         }
 
-        $hasPaymentMethod = $input?->paymentMethod || $cart->payment()->exists();
+        $hasPaymentMethod = $input?->paymentMethod
+            || $cart->payment()->exists();
 
         if (! $hasPaymentMethod) {
             throw new InvalidInputException(__('bagistoapi::app.graphql.checkout.payment-method-required'), 422);
@@ -115,11 +122,13 @@ trait ValidatesCheckoutCart
             return;
         }
 
-        if (
-            ! core()->getConfigData('sales.checkout.shopping_cart.allow_guest_checkout')
-            || $cart->hasDownloadableItems()
-            || ! $cart->hasGuestCheckoutItems()
-        ) {
+        $requiresSignIn = auth()->guard('customer')->check()
+            ? ! core()->getConfigData('sales.checkout.shopping_cart.allow_guest_checkout')
+                || $cart->hasDownloadableItems()
+                || ! $cart->hasGuestCheckoutItems()
+            : Cart::requiresSignInToCheckout();
+
+        if ($requiresSignIn) {
             throw new AuthorizationException(__('bagistoapi::app.graphql.checkout.guest-checkout-not-allowed'));
         }
     }

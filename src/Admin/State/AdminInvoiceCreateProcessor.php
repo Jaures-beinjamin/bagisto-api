@@ -11,6 +11,7 @@ use Webkul\BagistoApi\Admin\State\Concerns\TranslatesActionPayload;
 use Webkul\BagistoApi\Exception\InvalidInputException;
 use Webkul\Sales\Models\Order;
 use Webkul\Sales\Repositories\InvoiceRepository;
+use Webkul\Sales\Repositories\OrderTransactionRepository;
 
 class AdminInvoiceCreateProcessor implements ProcessorInterface
 {
@@ -23,6 +24,7 @@ class AdminInvoiceCreateProcessor implements ProcessorInterface
     public function __construct(
         protected AdminOrderActionGuard $guard,
         protected InvoiceRepository $invoiceRepository,
+        protected OrderTransactionRepository $orderTransactionRepository,
     ) {}
 
     /**
@@ -44,15 +46,21 @@ class AdminInvoiceCreateProcessor implements ProcessorInterface
 
         $this->validateQty($order, $flat);
 
-        if ($this->wantsTransaction($data, $context)) {
-            request()->merge(['can_create_transaction' => '1']);
-        }
+        $createTransaction = $this->wantsTransaction($data, $context);
 
         try {
-            $invoice = $this->invoiceRepository->create([
-                'order_id' => $order->id,
-                'invoice' => ['items' => $flat],
-            ]);
+            $invoice = $this->invoiceRepository->getConnection()->transaction(function () use ($order, $flat, $createTransaction) {
+                $invoice = $this->invoiceRepository->create([
+                    'order_id' => $order->id,
+                    'invoice' => ['items' => $flat],
+                ]);
+
+                if ($createTransaction) {
+                    $this->orderTransactionRepository->createForInvoice($invoice);
+                }
+
+                return $invoice;
+            });
         } catch (\Throwable $exception) {
             throw new InvalidInputException(
                 __('bagistoapi::app.admin.order.actions.invoice.failed').' '.$exception->getMessage(),

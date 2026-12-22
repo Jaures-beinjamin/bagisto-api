@@ -1,6 +1,26 @@
-# Upgrading to Bagisto API 2.5
+# Upgrading to Bagisto API 3.0
 
-This guide moves a store from the 2.4 line of `bagisto/bagisto-api` (up to `v2.4.4`) to the 2.5 release. Everything below was checked against the code difference between `v2.4.4` and this release.
+This guide moves a store from the 2.4 line of `bagisto/bagisto-api` (up to `v2.4.4`) to the 3.0 line. Everything below was checked against the code difference between `v2.4.4` and this release.
+
+## Upgrading from v3.0.0 to v3.0.1
+
+Bagisto API v3.0.1 requires **Bagisto v2.5.1 or v2.5.2**. Core **v2.5.0 is no longer supported**. If your store stays on v2.5.0, keep Bagisto API at **v3.0.0**.
+
+1. Upgrade Bagisto core to v2.5.1 or v2.5.2.
+2. Update `bagisto/bagisto-api` to v3.0.1.
+3. Run `php artisan migrate` from the Bagisto application root.
+
+The new migration adds `buy_now_cart_id` to `customer_api_sessions` and `basket_id` to `guest_cart_tokens`. These links keep a buy-now checkout separate from the shopper's basket. Guests receive a separate `cartToken` for checkout and can still use their original token for the basket. The migration is reversible. Rolling it back removes both links without deleting carts or sessions.
+
+**Existing v3.0.0 clients need no edits.** No operation name, path, field type or success status code changed. Clients can ignore the new `addressAllowedCountries` field on `storeConfig`. It returns `[]` on v2.5.1. On v2.5.2 it lists the channel's allowed country codes, with `[]` meaning all countries are allowed.
+
+Some invalid inputs that previously reached the database now return client errors. The API checks registration, profile and address fields against their storage limits before a write can truncate a value or fail. For saved addresses and checkout, the 255-character street limit counts all lines and the separators between them. Admin search terms must fit within 255 characters and be unique within a channel and locale. Admin product and configuration uploads that fail core validation return HTTP `422` over REST.
+
+For private downloadable uploads and paid files without a public URL, the admin API returns an empty string in the URL field. Sample URLs point to the API's sample download endpoint. Existing files stay where they are.
+
+---
+
+**The numbered sections below (1–9) cover the upgrade to Bagisto API v3.0.0 on Bagisto v2.5.0.**
 
 ## 1. Before you start
 
@@ -10,7 +30,7 @@ This guide moves a store from the 2.4 line of `bagisto/bagisto-api` (up to `v2.4
 ## 2. Update the package
 
 ```bash
-composer require bagisto/bagisto-api:^2.5
+composer require bagisto/bagisto-api:3.0.0
 ```
 
 The package now declares `php: ^8.4` and `illuminate/support: ^13.0`, as Bagisto v2.5.0 does. Its API Platform and Symfony requirements are the same as in 2.4.4, so Composer installs them for you. If you upgrade Bagisto core in the same Composer run, add `-W` so Composer can move the shared dependencies.
@@ -102,7 +122,7 @@ These `?type=` values were removed: dashboard `total-visitors`, customer report 
 
 ### Storefront authentication and cart
 
-- A customer is identified by the access token from login only (see [§7b](#7b-storefront-customer-tokens-unreleased)). The `customers.token` and `api_token` values are no longer accepted as a bearer token. `customers.token` is core's email-verification token.
+- A customer is identified by the access token from login only (see [§7b](#7b-storefront-customer-tokens)). The `customers.token` and `api_token` values are no longer accepted as a bearer token. `customers.token` is core's email-verification token.
 - Merging a guest cart needs the guest's `guestCartToken`. A bare `cartId` is not enough.
 - Reading a cart uses the cart of the bearer token. A `cartId` without a matching token returns no other cart.
 - When email verification is on, registration returns `token: null` and a `message` asking the customer to verify the email.
@@ -139,18 +159,24 @@ On Bagisto 2.5, flag fields such as customer `status`, `isVerified` and `isSuspe
 
 On Bagisto v2.5.0 the theme endpoints are `/api/admin/appearance/themes`, the admin section operations under `/api/admin/appearance/sections/`, `/api/shop/sections` and `/api/shop/theme`, and they need the `appearance.*` permissions. The installer in step 3 clears the caches, so this set is picked up.
 
-## 7. Admin uploads and rich text (unreleased)
+<a id="7-admin-uploads-and-rich-text-unreleased"></a>
+
+## 7. Admin uploads and rich text
 
 - HTML sent to the admin API for CMS pages, email templates, category descriptions and WYSIWYG product attributes is now cleaned with core's `clean_content()` before it is saved. Content that was saved through the API before this change keeps its markup until it is next saved; open and save it again, through the API or the admin panel, to clean it.
 - Product images uploaded through the admin API are stored as webp under a generated name in `products/{id}/`, as the admin panel stores them. Images uploaded earlier stay where they are.
 
-## 7a. Configuration clean-up (unreleased)
+<a id="7a-configuration-clean-up-unreleased"></a>
+
+## 7a. Configuration clean-up
 
 - The `rate_limit` block of `config/api-platform.php` and the `RATE_LIMIT_*` environment variables are gone. They were read only by a middleware that no route used, so removing them changes no limit. If you set them, delete them from `.env`; the published `config/api-platform.php` may keep the block, which is now ignored.
 - The `security_headers` values of `config/api-platform.php` now apply. Check `csp_header` in your published copy: a custom value replaces the default Content-Security-Policy, and `enabled => false` stops the API's own headers (Bagisto core still sends its `X-Frame-Options`, `Referrer-Policy` and `Strict-Transport-Security`).
 - The audit retention moved to *Configuration → API → Admin Authentication → Data Retention*. `BAGISTO_API_AUDIT_RETENTION_DAYS` is still used while that field is empty, and `bagisto-api:prune-audits` now runs daily through the scheduler.
 
-## 7b. Storefront customer tokens (unreleased)
+<a id="7b-storefront-customer-tokens-unreleased"></a>
+
+## 7b. Storefront customer tokens
 
 Customers no longer authenticate with Laravel Sanctum tokens. The installer's `migrate` deletes the customers' rows from `personal_access_tokens`, so every signed-in customer has to log in again.
 
@@ -179,8 +205,9 @@ On a store whose disks are not local (for example S3), copy the `rma-conversatio
 
 The same folder also holds the files customers attached through the storefront API (`POST /api/shop/return-messages`), which this release still stores publicly. Their `attachmentUrl` in the storefront return messages is a `/storage/...` link, so a moved customer file stops opening from that link. Move the folder only if the storefront clients do not rely on those links.
 
+<a id="9-renamed-endpoints-and-operations-unreleased"></a>
 
-## 9. Renamed endpoints and operations (unreleased)
+## 9. Renamed endpoints and operations
 
 This release renames REST paths and GraphQL operations so that both surfaces follow one convention. It is a clean break: the old names stop working, so update every client before you upgrade.
 

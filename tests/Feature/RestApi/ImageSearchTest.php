@@ -31,7 +31,7 @@ class ImageSearchTest extends RestApiTestCase
             ->assertJsonPath('keywords', '')
             ->assertJsonPath('engine', 'tensorflow');
 
-        expect($response->json('imageUrl'))->toContain('product-search/');
+        expect($response->json('imageUrl'))->toContain('search-images/'.now()->toDateString().'/');
         Storage::disk('public')->assertExists(str_replace('/storage/', '', parse_url($response->json('imageUrl'), PHP_URL_PATH)));
     }
 

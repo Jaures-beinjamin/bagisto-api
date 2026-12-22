@@ -43,7 +43,7 @@ test.describe('shop catalog image search rest api', () => {
     expect(response.status()).toBe(200);
 
     const body = await safeJson(response);
-    expect(body.imageUrl).toMatch(/product-search\/[A-Za-z0-9]+\.png$/);
+    expect(body.imageUrl).toMatch(/search-images\/\d{4}-\d{2}-\d{2}\/[A-Za-z0-9]+\.png$/);
     expect(['tensorflow', 'ai']).toContain(body.engine);
     expect(typeof body.keywords).toBe('string');
 

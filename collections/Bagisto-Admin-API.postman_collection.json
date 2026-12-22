@@ -2818,7 +2818,7 @@
                                                 }
                                             ]
                                         },
-                                        "description": "A paginated, filterable and sortable list of products, as in the admin panel's *Catalog → Products* grid. Routes via Elasticsearch when the admin panel is configured to. Returns a `{ data, meta }` envelope."
+                                        "description": "A paginated, filterable and sortable list of products, as in the admin panel's *Catalog → Products* grid. Returns a `{ data, meta }` envelope."
                                     }
                                 },
                                 {

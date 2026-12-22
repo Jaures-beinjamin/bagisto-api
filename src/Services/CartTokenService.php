@@ -3,11 +3,15 @@
 namespace Webkul\BagistoApi\Services;
 
 use Illuminate\Support\Facades\Auth;
+use Webkul\BagistoApi\Repositories\CustomerApiSessionRepository;
 use Webkul\BagistoApi\Repositories\GuestCartTokensRepository;
 use Webkul\BagistoApi\Support\CurrentCustomer;
 use Webkul\Checkout\Contracts\Cart;
+use Webkul\Checkout\Facades\Cart as CartFacade;
 use Webkul\Checkout\Repositories\CartRepository;
 use Webkul\Customer\Models\Customer;
+use Webkul\Product\Contracts\Product;
+use Webkul\Sales\Repositories\OrderRepository;
 
 class CartTokenService
 {
@@ -27,10 +31,20 @@ class CartTokenService
         try {
             $cart = $this->guestCartTokensRepository->findCartByToken($token);
 
-            if (
-                $cart
-                && $cart->is_active
-            ) {
+            if ($cart?->is_buy_now) {
+                if (
+                    $cart->customer_id
+                    || $this->hasOrder($cart)
+                ) {
+                    return null;
+                }
+
+                $this->restoreGuestBasket($cart);
+
+                return $cart;
+            }
+
+            if ($cart?->is_active) {
                 return $cart;
             }
 
@@ -38,6 +52,25 @@ class CartTokenService
 
             if ($customer) {
                 $this->actAsCustomer($customer);
+
+                $session = $token === request()->bearerToken() ? CurrentCustomer::session() : null;
+
+                if ($cartId = $session?->buy_now_cart_id) {
+                    $cart = $this->cartRepository->findOneWhere([
+                        'id' => $cartId,
+                        'customer_id' => $customer->id,
+                        'is_buy_now' => 1,
+                    ]);
+
+                    if (
+                        $cart
+                        && ! $this->hasOrder($cart)
+                    ) {
+                        return $cart;
+                    }
+
+                    $this->forgetBuyNowCart($customer);
+                }
 
                 return $this->cartRepository->findOneWhere([
                     'customer_id' => $customer->id,
@@ -52,15 +85,87 @@ class CartTokenService
     }
 
     /**
-     * The bearer's cart with the given id, active or already turned into an order, so a payment
-     * confirmation still finds the cart a gateway callback has closed; null when the bearer does not own it.
+     * Let core create the checkout for the bearer without inheriting a storefront session.
+     */
+    public function createBuyNowCart(Product $product, array $data, Cart $basket): Cart
+    {
+        $guard = Auth::getDefaultDriver();
+
+        Auth::shouldUse($basket->customer_id ? 'customer' : CurrentCustomer::GUARD);
+
+        try {
+            $cart = CartFacade::createBuyNowCart($product, $data);
+        } finally {
+            Auth::shouldUse($guard);
+        }
+
+        if ($basket->customer_id) {
+            app(CustomerApiSessionRepository::class)->selectBuyNowCart(CurrentCustomer::requireSession(), $cart->id);
+        }
+
+        return $cart;
+    }
+
+    /**
+     * Return to the active basket when the customer starts a regular cart.
+     */
+    public function forgetBuyNowCart(Customer $customer): void
+    {
+        $session = CurrentCustomer::session();
+
+        if (
+            $session?->buy_now_cart_id
+            && $session->customer_id === $customer->id
+        ) {
+            app(CustomerApiSessionRepository::class)->selectBuyNowCart($session, null);
+        }
+    }
+
+    /**
+     * Restore the original guest basket so core can remove the mirrored items when the order is placed.
+     */
+    public function restoreGuestBasket(Cart $cart): void
+    {
+        if (
+            ! $cart->is_buy_now
+            || $cart->customer_id
+        ) {
+            return;
+        }
+
+        $basketId = $this->guestCartTokensRepository->findOneWhere(['cart_id' => $cart->id])?->basket_id;
+
+        session()->forget('cart');
+
+        if ($basketId) {
+            $basket = $this->cartRepository->findOneWhere([
+                'id' => $basketId,
+                'customer_id' => null,
+                'is_active' => 1,
+                'is_guest' => 1,
+            ]);
+
+            if ($basket) {
+                CartFacade::setCart($basket);
+            }
+        }
+    }
+
+    /**
+     * Resolve an owned cart even after a gateway has placed its order.
      */
     public function getOwnedCart(string $token, int $cartId): ?object
     {
         $guestCart = $this->guestCartTokensRepository->findCartByToken($token);
 
         if ($guestCart) {
-            return (int) $guestCart->id === $cartId ? $guestCart : null;
+            if ((int) $guestCart->id !== $cartId) {
+                return null;
+            }
+
+            $this->restoreGuestBasket($guestCart);
+
+            return $guestCart;
         }
 
         $customer = $this->getCustomerByToken($token);
@@ -124,11 +229,13 @@ class CartTokenService
     }
 
     /**
-     * Resolve the customer behind a customer access token; a guest cart token or core's email-verification token is never accepted.
+     * Resolve the current bearer once and authenticate separately supplied customer tokens independently.
      */
     public function getCustomerByToken(string $token): ?object
     {
-        return CurrentCustomer::fromToken($token);
+        return request()->bearerToken() === $token
+            ? CurrentCustomer::user()
+            : CurrentCustomer::fromToken($token);
     }
 
     /**
@@ -140,7 +247,7 @@ class CartTokenService
     }
 
     /**
-     * Determine token type: 'guest', 'customer', or 'unknown'.
+     * Determine whether a token belongs to a guest, a customer or neither.
      */
     public function getTokenType(string $token): string
     {
@@ -161,5 +268,13 @@ class CartTokenService
     public function isValidToken(string $token): bool
     {
         return $this->getCartByToken($token) !== null;
+    }
+
+    /**
+     * A buy now cart stays inactive throughout checkout, so its order marks completion.
+     */
+    protected function hasOrder(Cart $cart): bool
+    {
+        return (bool) app(OrderRepository::class)->findOneWhere(['cart_id' => $cart->id]);
     }
 }

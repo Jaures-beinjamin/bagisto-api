@@ -28,24 +28,11 @@ class CartOptionFileStaging
     }
 
     /**
-     * Upload ceiling, taken from php.ini (`upload_max_filesize`) like the rest of Bagisto.
+     * Convert the core upload limit from kilobytes to bytes.
      */
     public function maxUploadBytes(): int
     {
-        $limit = trim((string) core()->getMaxUploadSize());
-
-        if ($limit === '') {
-            return 0;
-        }
-
-        $value = (int) $limit;
-
-        return match (strtoupper(substr($limit, -1))) {
-            'G' => $value * 1024 ** 3,
-            'M' => $value * 1024 ** 2,
-            'K' => $value * 1024,
-            default => $value,
-        };
+        return core()->getMaxUploadSize() * 1024;
     }
 
     /**
