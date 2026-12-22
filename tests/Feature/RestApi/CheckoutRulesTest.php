@@ -376,9 +376,9 @@ class CheckoutRulesTest extends RestApiTestCase
         $this->seedRequiredData();
 
         $token = $this->publicPost('/api/shop/cart', ['createNew' => true])->json('cartToken');
-        $product = $this->createTestProduct()['product'];
+        $product = $this->createDistinctSaleableProduct();
 
-        $existing = $this->createTestProduct()['product'];
+        $existing = $this->createDistinctSaleableProduct();
         $basketId = $this->guestPost($token, '/api/shop/cart/items', [
             'productId' => $existing->id,
             'quantity' => 1,
