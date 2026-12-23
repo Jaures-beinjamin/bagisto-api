@@ -18,21 +18,13 @@ This changelog consists of the bug & security fixes and new features being inclu
 
 - Added a Swahili (`sw`) translation catalogue to match the 23rd locale introduced in Bagisto v2.5.1.
 
-- Customer registration, profile updates, saved addresses and checkout now enforce the 255-character storage limits, including the combined length of street lines.
-
-- Shipping estimates keep the supplied address when Bagisto recalculates totals and return an empty cart if no items remain.
+- Saved addresses and checkout now count the combined length of street lines against the 255-character limit, using the rule Bagisto v2.5.1 added.
 
 - PayPal Smart Button checkout now uses Bagisto's currency rules to check the payment against the cart's payable total.
 
 - Purchased download limits now use the quantity invoiced for the specific order item, and requesting a link leaves the allowance intact.
 
-- For downloadable products, the admin API now returns an empty URL string for private uploads and paid files and links samples to the sample download endpoint.
-
 - Image searches now store uploads in dated folders under `search-images/` so Bagisto can prune them.
-
-- LinkedIn sign-in now checks the store's `enable_linkedin` setting.
-
-- Reviews submitted through the API now trigger the events used for admin notifications on Bagisto v2.5.2.
 
 - Admin GraphQL order balances now account for cancelled items in both the order currency and the base currency.
 
@@ -47,6 +39,28 @@ This changelog consists of the bug & security fixes and new features being inclu
 - Admin exchange rate updates now trigger Bagisto's update events, with the completion event sent only on success.
 
 ## 3.0.0
+
+- **Breaking.** `DELETE /api/admin/carts/{id}/items` now takes the item in the path, as `DELETE /api/admin/carts/{id}/items/{itemId}`, and no longer reads `cartItemId` from the request body. RFC 9110 gives a DELETE body no defined semantics, so proxies and clients are free to drop it. The GraphQL `removeItemAdminCart` mutation is unchanged and still takes `cartItemId`.
+
+- LinkedIn social login can now be switched on. The token verifier read `enable_linkedin-openid`, a setting that does not exist, so `linkedin` always answered `PROVIDER_DISABLED`; it now reads `enable_linkedin`, the field the admin panel writes.
+
+- A downloadable product's private file and sample no longer report a `/storage/...` URL that serves nothing and discloses the private storage path. The admin `fileUrl` is empty and the shop one is `null`; a sample is fetched through `GET /api/downloadable/download-sample/{type}/{id}`.
+
+- A downloadable file uploaded through the admin API is now stored where the panel reads it, `products/{id}/downloadable-links` and `downloadable-samples`, instead of a directory of its own that the panel never looks in.
+
+- A review attachment uploaded through the API is now stored in `reviews/{id}`, the directory the admin panel reads, instead of `review/{id}`.
+
+- Updating a review that does not exist now answers through the API error envelope instead of a bare 404, and a review and its attachments are saved in one transaction, so a failed attachment no longer leaves the review saved.
+
+- Checkout, the coupon paths and the shipping estimate now answer 422 when collecting the totals empties the cart, instead of failing on a cart that is no longer there. The estimate response again carries the address it was quoted for.
+
+- Attribute values written through the API are stored against the store's default channel. They were written against the literal code `default`, read from a setting that does not exist, so a store whose default channel is named anything else read them back empty.
+
+- Customer and address fields are refused with 422 when they are longer than the column, instead of reaching the database and failing there.
+
+- A configuration file uploaded through the admin API is stored once, in `configurations`, instead of being stored twice and leaving the first copy behind.
+
+- An external downloadable sample no longer leaves a temporary file behind after every download, and a sample with no URL answers 404 instead of failing.
 
 - `createCustomerReturn` (GraphQL) and a JSON `POST /api/shop/returns` now accept `images`, a list of base64 data URIs, as evidence for the return. The file types allowed in the return settings apply.
 
